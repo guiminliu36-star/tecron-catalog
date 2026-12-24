@@ -104,7 +104,7 @@
     }
   };
 
-  const ASSET_VER = '3';
+  const ASSET_VER = '4';
   function assetUrl(relPath) {
     if (window.location.protocol === 'file:') return `./${relPath}`;
     return `./${relPath}?v=${ASSET_VER}`;
@@ -804,30 +804,31 @@
     }
 
     const pagesWrap = ensureHdZoomContent();
+    const pages = getVisiblePagesForZoom();
     const imgs = pagesWrap.querySelectorAll('img');
+    const setTrueProportionalSizes = (scaleVal) => {
+      const ch = Math.round(state.basePageH * scaleVal);
+      imgs.forEach((img, idx) => {
+        const p = pages[idx];
+        const ratio = p && p.width && p.height ? p.width / p.height : state.basePageW / state.basePageH;
+        const cw = Math.round(ch * ratio);
+        img.style.width = `${cw}px`;
+        img.style.height = `${ch}px`;
+      });
+    };
 
     if (livePinch) {
       // Smooth 60fps tracking during live 2-finger gesture relative to committed crisp size
       if (state.hdCommittedZoom <= 1.01) {
         state.hdCommittedZoom = Math.max(1.8, Math.min(2.6, state.stageZoom));
-        const cw = Math.round(state.basePageW * state.hdCommittedZoom);
-        const ch = Math.round(state.basePageH * state.hdCommittedZoom);
-        imgs.forEach((img) => {
-          img.style.width = `${cw}px`;
-          img.style.height = `${ch}px`;
-        });
+        setTrueProportionalSizes(state.hdCommittedZoom);
       }
       const ratio = state.stageZoom / state.hdCommittedZoom;
       pagesWrap.style.transform = `translate3d(${state.stageTx.toFixed(1)}px, ${state.stageTy.toFixed(1)}px, 0) scale(${ratio.toFixed(4)})`;
     } else {
-      // Commit TRUE 1:1 full-resolution layout size with scale(1) -> ZERO GPU BLUR!
+      // Commit TRUE 1:1 full-resolution proportional size with scale(1) -> ZERO BLUR & ZERO DISTORTION!
       state.hdCommittedZoom = state.stageZoom;
-      const cw = Math.round(state.basePageW * state.stageZoom);
-      const ch = Math.round(state.basePageH * state.stageZoom);
-      imgs.forEach((img) => {
-        img.style.width = `${cw}px`;
-        img.style.height = `${ch}px`;
-      });
+      setTrueProportionalSizes(state.stageZoom);
       pagesWrap.style.transform = `translate3d(${state.stageTx.toFixed(1)}px, ${state.stageTy.toFixed(1)}px, 0)`;
     }
 

@@ -887,6 +887,7 @@ body.modal-open {
 
 .hd-zoom-pages {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   transform-origin: center center;
@@ -897,6 +898,7 @@ body.modal-open {
 .hd-zoom-pages img {
   display: block;
   flex-shrink: 0;
+  object-fit: contain;
   background: #ffffff;
   pointer-events: none;
   user-select: none;
