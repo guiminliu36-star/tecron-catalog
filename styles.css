@@ -83,14 +83,18 @@ body.modal-open {
 }
 
 .brand-mark {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.brand-mark svg {
+.brand-mark img {
   width: 100%;
   height: 100%;
+  object-fit: contain;
   display: block;
 }
 
@@ -640,11 +644,11 @@ body.modal-open {
   color: var(--ink);
 }
 
-.footer-brand-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--brand);
+.footer-brand-logo {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .footer-address {
@@ -863,11 +867,49 @@ body.modal-open {
   align-items: center;
   justify-content: center;
   transform-origin: center center;
-  will-change: transform;
 }
 
-.flipbook-zoom-layer.zoom-smooth {
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+.flipbook-zoom-layer.is-hd-covered {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hd-zoom-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hd-zoom-pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.52);
+  background: #ffffff;
+}
+
+.hd-zoom-pages img {
+  display: block;
+  flex-shrink: 0;
+  background: #ffffff;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  image-rendering: -webkit-optimize-contrast;
+}
+
+.hd-zoom-pages.is-spread img:first-child {
+  box-shadow: inset -12px 0 18px -10px rgba(0, 0, 0, 0.22);
+}
+
+.hd-zoom-pages.is-spread img:last-child {
+  box-shadow: inset 12px 0 18px -10px rgba(0, 0, 0, 0.2);
 }
 
 .flipbook-mount {
@@ -1431,12 +1473,26 @@ body.modal-open {
 }
 
 .qr-poster-bar {
-  background: var(--brand);
+  background: #171D27;
   color: #fff;
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.08em;
   padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-bottom: 3px solid var(--brand);
+}
+
+.qr-poster-logo {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 6px;
+  padding: 2px;
 }
 
 .qr-svg-box {

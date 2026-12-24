@@ -10,7 +10,8 @@
   <meta property="og:title" content="TECRON 德安泰 · 电子画册中心 | Digital Catalog" />
   <meta property="og:description" content="特种防护装备全系中英双语电子画册，支持微信扫码直接仿真翻阅。" />
   <meta property="og:type" content="website" />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="icon" type="image/png" href="./logo.png?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -18,13 +19,8 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand-lockup" id="brandHomeBtn" role="button" tabindex="0">
-          <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="40" height="40" rx="10" fill="#E8531E"/>
-              <path d="M11 11.5C15.5 14 18.2 17.5 19.5 20C18.2 22.5 15.5 26 11 28.5" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>
-              <path d="M29 11.5C24.5 14 21.8 17.5 20.5 20C21.8 22.5 24.5 26 29 28.5" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>
-              <circle cx="20" cy="11.5" r="2.6" fill="#FFD666"/>
-            </svg>
+          <div class="brand-mark">
+            <img src="./logo.png?v=3" alt="TECRON Logo" />
           </div>
           <div class="brand-text">
             <div class="brand-name-row">
@@ -91,7 +87,7 @@
       <div class="contact-footer-inner">
         <div class="footer-company">
           <div class="footer-brand-line">
-            <span class="footer-brand-dot"></span>
+            <img src="./logo.png?v=3" class="footer-brand-logo" alt="TECRON" />
             <strong id="ftrCompanyName">深圳市德安泰防护科技有限公司</strong>
           </div>
           <p class="footer-address" id="ftrAddress">深圳市龙岗区宝龙工业区锦龙一路6号11楼（518116）</p>
@@ -149,6 +145,9 @@
       <div id="flipbookZoomLayer" class="flipbook-zoom-layer">
         <div id="flipbookMount" class="flipbook-mount"></div>
       </div>
+
+      <!-- True 1:1 pixel-sharp HD zoom stage (eliminates GPU CSS scale blur!) -->
+      <div id="hdZoomStage" class="hd-zoom-stage hidden" aria-hidden="true"></div>
 
       <button type="button" class="stage-nav-arrow stage-nav-next" id="stageNextBtn" aria-label="Next page">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
@@ -249,7 +248,10 @@
 
         <div class="qr-preview-stage">
           <div class="qr-poster-preview" id="qrPosterPreview">
-            <div class="qr-poster-bar">TECRON®</div>
+            <div class="qr-poster-bar">
+              <img src="./logo.png?v=3" class="qr-poster-logo" alt="TECRON" />
+              <span>TECRON®</span>
+            </div>
             <div class="qr-svg-box" id="qrCanvasWrap"></div>
             <div class="qr-poster-caption" id="qrPosterCaption"></div>
             <div class="qr-poster-hint" id="qrPosterHint">微信扫一扫 · 翻阅高清电子画册</div>
@@ -272,9 +274,9 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- Local zero-CDN scripts (works 100% offline via file:// and online via GitHub Pages!) -->
-  <script src="./catalog-data.js"></script>
+  <script src="./catalog-data.js?v=3"></script>
   <script src="./page-flip.browser.js"></script>
   <script src="./qrcode.js"></script>
-  <script src="./app.js?v=2"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>

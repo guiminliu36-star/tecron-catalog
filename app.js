@@ -104,6 +104,12 @@
     }
   };
 
+  const ASSET_VER = '3';
+  function assetUrl(relPath) {
+    if (window.location.protocol === 'file:') return `./${relPath}`;
+    return `./${relPath}?v=${ASSET_VER}`;
+  }
+
   const state = {
     lang: detectInitialLang(),
     category: 'all',
@@ -113,11 +119,15 @@
     currentPage: 0,
     pageFlip: null,
     isPortraitFlip: true,
+    basePageW: 360,
+    basePageH: 510,
     thumbsOpen: false,
     hasFlippedOnce: false,
     stageZoom: 1,
     stageTx: 0,
     stageTy: 0,
+    hdCommittedZoom: 1,
+    hdRenderedKey: '',
     resizeTimer: null
   };
 
@@ -338,7 +348,7 @@
               <span class="cover-pill-tl ${pillClass}">${escapeHtml(pillText)}</span>
               <span class="cover-pill-tr">${edition.pageCount} ${t('pagesUnit')}</span>
               <div class="book-cover-frame">
-                <img src="./${edition.cover}" alt="${escapeHtml(book.title[state.lang])}" loading="lazy" />
+                <img src="${assetUrl(edition.cover)}" alt="${escapeHtml(book.title[state.lang])}" loading="lazy" />
               </div>
             </div>
             <div class="book-body">
@@ -483,7 +493,9 @@
       frame.className = 'single-sheet-frame';
       frame.style.width = `${Math.floor(w)}px`;
       frame.style.height = `${Math.floor(h)}px`;
-      frame.innerHTML = `<img src="./${edition.pages[0].src}" alt="${escapeHtml(book.title[state.lang])}" />`;
+      frame.innerHTML = `<img src="${assetUrl(edition.pages[0].src)}" alt="${escapeHtml(book.title[state.lang])}" />`;
+      state.basePageW = Math.floor(w);
+      state.basePageH = Math.floor(h);
       mount.style.width = `${Math.floor(w)}px`;
       mount.style.height = `${Math.floor(h)}px`;
       mount.appendChild(frame);
@@ -519,6 +531,8 @@
 
     pageW = Math.max(180, Math.floor(pageW));
     pageH = Math.max(240, Math.floor(pageH));
+    state.basePageW = pageW;
+    state.basePageH = pageH;
 
     // Lock container width strictly so StPageFlip enters exact portrait (1x) or landscape (2x) geometry
     const stageBookW = usePortrait ? pageW : pageW * 2;
@@ -540,7 +554,7 @@
         el.dataset.density = 'soft';
       }
       const img = document.createElement('img');
-      img.src = `./${p.src}`;
+      img.src = assetUrl(p.src);
       img.alt = `${book.title[state.lang]} - ${idx + 1}`;
       img.loading = idx <= startPageIdx + 2 ? 'eager' : 'lazy';
       el.appendChild(img);
@@ -627,7 +641,7 @@
       .map(
         (p, idx) => `
         <button type="button" class="thumb-item" data-page-idx="${idx}">
-          <img src="./${p.thumb}" alt="P${idx + 1}" loading="lazy" />
+          <img src="${assetUrl(p.thumb)}" alt="P${idx + 1}" loading="lazy" />
           <span>${idx + 1}</span>
         </button>
       `
@@ -702,18 +716,29 @@
     document.getElementById('specDrawer').classList.add('hidden');
   }
 
-  /* ==================== Direct Stage Pinch-to-Zoom, Double-Tap & Pan ==================== */
+  /* ==================== Direct Stage True-Pixel Pinch-to-Zoom, Double-Tap & Pan ==================== */
   const ZOOM_MIN = 1;
-  const ZOOM_MAX = 3.6;
+  const ZOOM_MAX = 3.8;
+
+  function getVisiblePagesForZoom() {
+    const book = getBookById(state.activeBookId);
+    if (!book) return [];
+    const edition = book.editions[state.activeEditionLang];
+    const cur = state.currentPage;
+    if (!state.isPortraitFlip && edition.pageCount > 1 && cur > 0 && cur < edition.pageCount - 1) {
+      return [edition.pages[cur], edition.pages[cur + 1]];
+    }
+    return [edition.pages[cur]];
+  }
 
   function clampStagePan(tx, ty, scale) {
     if (scale <= 1.02) return { tx: 0, ty: 0 };
     const stageWrap = document.getElementById('readerStageWrap');
-    const mount = document.getElementById('flipbookMount');
+    const pages = getVisiblePagesForZoom();
     const stageW = stageWrap.clientWidth || 390;
     const stageH = stageWrap.clientHeight || 600;
-    const baseW = mount.offsetWidth || stageW;
-    const baseH = mount.offsetHeight || stageH;
+    const baseW = state.basePageW * Math.max(1, pages.length);
+    const baseH = state.basePageH;
     const maxX = Math.max(0, (baseW * scale - stageW) / 2 + 28);
     const maxY = Math.max(0, (baseH * scale - stageH) / 2 + 28);
     return {
@@ -722,46 +747,100 @@
     };
   }
 
-  function applyStageZoom(smooth = false) {
+  function ensureHdZoomContent() {
+    const hdStage = document.getElementById('hdZoomStage');
+    const pages = getVisiblePagesForZoom();
+    const key = `${state.activeBookId}:${state.activeEditionLang}:${pages.map((p) => p.index).join(',')}`;
+    if (state.hdRenderedKey === key && hdStage.firstElementChild) {
+      return hdStage.firstElementChild;
+    }
+    state.hdRenderedKey = key;
+    const wrap = document.createElement('div');
+    wrap.className = `hd-zoom-pages${pages.length === 2 ? ' is-spread' : ''}`;
+    for (const p of pages) {
+      const img = document.createElement('img');
+      img.src = assetUrl(p.src);
+      img.alt = `Page ${p.index}`;
+      img.decoding = 'sync';
+      wrap.appendChild(img);
+    }
+    hdStage.innerHTML = '';
+    hdStage.appendChild(wrap);
+    return wrap;
+  }
+
+  /**
+   * Renders the zoomed brochure at TRUE CSS pixel dimensions (width = baseW * zoom, scale = 1)
+   * so mobile WeChat / Safari / Chrome never upscale a blurry 1x GPU texture!
+   * During active finger pinch (livePinch=true), scales smoothly via GPU ratio, then commits crisp pixels on release.
+   */
+  function applyStageZoom(livePinch = false) {
     const layer = document.getElementById('flipbookZoomLayer');
+    const hdStage = document.getElementById('hdZoomStage');
     const stageWrap = document.getElementById('readerStageWrap');
     const pill = document.getElementById('stageZoomPill');
     const valEl = document.getElementById('hudZoomVal');
     const rdrZoomLbl = document.getElementById('rdrZoomLabel');
     const hintEl = document.getElementById('flipHint');
 
-    if (smooth) {
-      layer.classList.add('zoom-smooth');
-    } else {
-      layer.classList.remove('zoom-smooth');
-    }
-
     const clamped = clampStagePan(state.stageTx, state.stageTy, state.stageZoom);
     state.stageTx = clamped.tx;
     state.stageTy = clamped.ty;
 
-    if (state.stageZoom <= 1.01) {
+    const zoomed = state.stageZoom > 1.03;
+
+    if (!zoomed) {
       state.stageZoom = 1;
       state.stageTx = 0;
       state.stageTy = 0;
+      state.hdCommittedZoom = 1;
       layer.style.transform = '';
-    } else {
-      layer.style.transform = `translate3d(${state.stageTx.toFixed(1)}px, ${state.stageTy.toFixed(1)}px, 0) scale(${state.stageZoom.toFixed(3)})`;
+      layer.classList.remove('is-hd-covered');
+      hdStage.classList.add('hidden');
+      stageWrap.classList.remove('is-zoomed');
+      pill.classList.add('hidden');
+      if (rdrZoomLbl) rdrZoomLbl.textContent = t('zoomLabel');
+      return;
     }
 
-    const zoomed = state.stageZoom > 1.04;
-    stageWrap.classList.toggle('is-zoomed', zoomed);
-    pill.classList.toggle('hidden', !zoomed);
-    if (zoomed) {
-      hintEl.classList.add('hidden');
-      valEl.textContent = `${Math.round(state.stageZoom * 100)}%`;
+    const pagesWrap = ensureHdZoomContent();
+    const imgs = pagesWrap.querySelectorAll('img');
+
+    if (livePinch) {
+      // Smooth 60fps tracking during live 2-finger gesture relative to committed crisp size
+      if (state.hdCommittedZoom <= 1.01) {
+        state.hdCommittedZoom = Math.max(1.8, Math.min(2.6, state.stageZoom));
+        const cw = Math.round(state.basePageW * state.hdCommittedZoom);
+        const ch = Math.round(state.basePageH * state.hdCommittedZoom);
+        imgs.forEach((img) => {
+          img.style.width = `${cw}px`;
+          img.style.height = `${ch}px`;
+        });
+      }
+      const ratio = state.stageZoom / state.hdCommittedZoom;
+      pagesWrap.style.transform = `translate3d(${state.stageTx.toFixed(1)}px, ${state.stageTy.toFixed(1)}px, 0) scale(${ratio.toFixed(4)})`;
+    } else {
+      // Commit TRUE 1:1 full-resolution layout size with scale(1) -> ZERO GPU BLUR!
+      state.hdCommittedZoom = state.stageZoom;
+      const cw = Math.round(state.basePageW * state.stageZoom);
+      const ch = Math.round(state.basePageH * state.stageZoom);
+      imgs.forEach((img) => {
+        img.style.width = `${cw}px`;
+        img.style.height = `${ch}px`;
+      });
+      pagesWrap.style.transform = `translate3d(${state.stageTx.toFixed(1)}px, ${state.stageTy.toFixed(1)}px, 0)`;
     }
-    if (rdrZoomLbl) {
-      rdrZoomLbl.textContent = zoomed ? t('zoomResetLabel') : t('zoomLabel');
-    }
+
+    hdStage.classList.remove('hidden');
+    layer.classList.add('is-hd-covered');
+    stageWrap.classList.add('is-zoomed');
+    pill.classList.remove('hidden');
+    hintEl.classList.add('hidden');
+    valEl.textContent = `${Math.round(state.stageZoom * 100)}%`;
+    if (rdrZoomLbl) rdrZoomLbl.textContent = t('zoomResetLabel');
   }
 
-  function setStageZoomAt(targetScale, clientX, clientY, smooth = false) {
+  function setStageZoomAt(targetScale, clientX, clientY, livePinch = false) {
     const stageWrap = document.getElementById('readerStageWrap');
     const rect = stageWrap.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
@@ -772,7 +851,7 @@
     const oldScale = state.stageZoom;
     const newScale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, targetScale));
 
-    if (newScale <= 1.02) {
+    if (newScale <= 1.03) {
       state.stageZoom = 1;
       state.stageTx = 0;
       state.stageTy = 0;
@@ -783,21 +862,22 @@
       state.stageTx = fx - contentX * newScale;
       state.stageTy = fy - contentY * newScale;
     }
-    applyStageZoom(smooth);
+    applyStageZoom(livePinch);
   }
 
-  function resetStageZoom(smooth = true) {
+  function resetStageZoom() {
     state.stageZoom = 1;
     state.stageTx = 0;
     state.stageTy = 0;
-    applyStageZoom(smooth);
+    state.hdRenderedKey = '';
+    applyStageZoom(false);
   }
 
   function toggleQuickZoom(clientX, clientY) {
     if (state.stageZoom > 1.06) {
-      resetStageZoom(true);
+      resetStageZoom();
     } else {
-      setStageZoomAt(2.25, clientX, clientY, true);
+      setStageZoomAt(2.25, clientX, clientY, false);
     }
   }
 
@@ -918,7 +998,7 @@
           state.stageZoom = nextScale;
           state.stageTx = m.midX - cx - pinchContentX * nextScale;
           state.stageTy = m.midY - cy - pinchContentY * nextScale;
-          applyStageZoom(false);
+          applyStageZoom(true);
           return;
         }
 
@@ -959,9 +1039,15 @@
         e.stopImmediatePropagation();
         if (e.touches.length === 0) {
           mode = 'idle';
-          if (state.stageZoom < 1.08) resetStageZoom(true);
+          if (state.stageZoom < 1.08) {
+            resetStageZoom();
+          } else {
+            // Commit crisp 1:1 full-resolution pixels immediately upon lifting fingers!
+            applyStageZoom(false);
+          }
         } else if (e.touches.length === 1) {
           if (state.stageZoom > 1.08) {
+            applyStageZoom(false);
             mode = 'pan';
             panStartX = e.touches[0].clientX;
             panStartY = e.touches[0].clientY;
@@ -970,7 +1056,7 @@
             panMoved = true;
           } else {
             mode = 'pinch-cooldown';
-            resetStageZoom(true);
+            resetStageZoom();
           }
         }
         return;
@@ -1011,7 +1097,7 @@
           e.stopImmediatePropagation();
           cancelPageFlipGesture();
           lastTapTime = 0;
-          setStageZoomAt(2.25, ct.clientX, ct.clientY, true);
+          setStageZoomAt(2.25, ct.clientX, ct.clientY, false);
         } else {
           lastTapTime = now;
           lastTapX = ct.clientX;
@@ -1192,9 +1278,21 @@
     const info = buildTargetQrInfo();
     const outCanvas = document.createElement('canvas');
 
+    const finishDownload = () => {
+      const link = document.createElement('a');
+      link.download = `TECRON-QR-${info.targetId}${withPoster ? '-poster' : ''}.png`;
+      link.href = outCanvas.toDataURL('image/png');
+      link.click();
+      showToast(t('qrDownloaded'));
+    };
+
     if (!withPoster) {
       drawQrOnCanvas(outCanvas, info.finalUrl, 1000, 3);
-    } else {
+      finishDownload();
+      return;
+    }
+
+    const drawPosterWithOptionalLogo = (logoImg) => {
       const W = 1200;
       const H = 1520;
       outCanvas.width = W;
@@ -1205,40 +1303,63 @@
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, W, H);
 
-      // Top TECRON Orange brand header
+      // Top dark slate header with official TECRON logo & orange accent stripe
+      ctx.fillStyle = '#171D27';
+      ctx.fillRect(0, 0, W, 214);
       ctx.fillStyle = '#E8531E';
-      ctx.fillRect(0, 0, W, 210);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 72px "Microsoft YaHei", "PingFang SC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('TECRON®', W / 2, 118);
-      ctx.font = '600 30px "Microsoft YaHei", "PingFang SC", sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.fillText(DATA.company.name[info.displayLang], W / 2, 174);
+      ctx.fillRect(0, 214, W, 10);
+
+      if (logoImg) {
+        const logoBox = 112;
+        const logoX = 130;
+        const logoY = 50;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.roundRect(logoX, logoY, logoBox, logoBox, 22);
+        ctx.fill();
+        ctx.drawImage(logoImg, logoX + 10, logoY + 10, logoBox - 20, logoBox - 20);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 66px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('TECRON®', logoX + logoBox + 34, 114);
+        ctx.font = '600 28px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.fillText(DATA.company.name[info.displayLang], logoX + logoBox + 34, 166);
+      } else {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 72px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('TECRON®', W / 2, 118);
+        ctx.font = '600 30px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.fillText(DATA.company.name[info.displayLang], W / 2, 174);
+      }
 
       // High-res QR block centered
       const qrTmp = document.createElement('canvas');
       drawQrOnCanvas(qrTmp, info.finalUrl, 760, 3);
       const qrSize = 760;
       const qrX = (W - qrSize) / 2;
-      const qrY = 278;
+      const qrY = 286;
       ctx.strokeStyle = '#E5E3DC';
       ctx.lineWidth = 4;
       ctx.strokeRect(qrX - 18, qrY - 18, qrSize + 36, qrSize + 36);
       ctx.drawImage(qrTmp, qrX, qrY, qrSize, qrSize);
 
       // Caption (wrapped to 2 lines max)
+      ctx.textAlign = 'center';
       ctx.fillStyle = '#171B22';
       ctx.font = '800 44px "Microsoft YaHei", "PingFang SC", sans-serif';
       const lines = wrapCanvasText(ctx, info.caption, W - 140, 2);
       lines.forEach((line, i) => {
-        ctx.fillText(line, W / 2, 1148 + i * 58);
+        ctx.fillText(line, W / 2, 1154 + i * 58);
       });
 
       // Scan prompt
       ctx.fillStyle = '#E8531E';
       ctx.font = '700 32px "Microsoft YaHei", "PingFang SC", sans-serif';
-      ctx.fillText(info.hint, W / 2, 1300);
+      ctx.fillText(info.hint, W / 2, 1306);
 
       // Contact footer (phone + email, no old website)
       ctx.fillStyle = '#6B7280';
@@ -1246,15 +1367,15 @@
       ctx.fillText(
         `Tel: ${DATA.company.phoneDisplay}   |   Email: ${DATA.company.email}`,
         W / 2,
-        1428
+        1434
       );
-    }
+      finishDownload();
+    };
 
-    const link = document.createElement('a');
-    link.download = `TECRON-QR-${info.targetId}${withPoster ? '-poster' : ''}.png`;
-    link.href = outCanvas.toDataURL('image/png');
-    link.click();
-    showToast(t('qrDownloaded'));
+    const logoImg = new Image();
+    logoImg.onload = () => drawPosterWithOptionalLogo(logoImg);
+    logoImg.onerror = () => drawPosterWithOptionalLogo(null);
+    logoImg.src = assetUrl('logo.png');
   }
 
   function wrapCanvasText(ctx, text, maxWidth, maxLines) {
@@ -1377,13 +1498,13 @@
       toggleQuickZoom();
     });
     document.getElementById('hudZoomInBtn').addEventListener('click', () => {
-      setStageZoomAt(state.stageZoom + 0.45, undefined, undefined, true);
+      setStageZoomAt(state.stageZoom + 0.45, undefined, undefined, false);
     });
     document.getElementById('hudZoomOutBtn').addEventListener('click', () => {
-      setStageZoomAt(state.stageZoom - 0.45, undefined, undefined, true);
+      setStageZoomAt(state.stageZoom - 0.45, undefined, undefined, false);
     });
     document.getElementById('hudZoomResetBtn').addEventListener('click', () => {
-      resetStageZoom(true);
+      resetStageZoom();
     });
     document.getElementById('readerQrBtn').addEventListener('click', () => {
       openQrModal(state.activeBookId || 'all');
