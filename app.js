@@ -25,6 +25,7 @@
       openBook: '仿真翻阅',
       backShelf: '书架',
       zoomLabel: '放大',
+      zoomResetLabel: '还原',
       prevPage: '上一页',
       nextPage: '下一页',
       thumbsLabel: '目录',
@@ -32,12 +33,9 @@
       editionEn: '切换中文版',
       specBtnZh: '中文译文与参数',
       specBtnEn: 'English Specs',
-      flipHintMobile: '← 左右滑动或点击边缘仿真翻页 →',
-      flipHintDesktop: '← 拖动页角、点击边缘或按键盘方向键翻页 →',
-      singlePageHint: '单页高清彩页 · 点击画面或右上角「放大」可查看参数细节',
-      zoomPageLeft: '左页',
-      zoomPageRight: '右页',
-      zoomPageSingle: '当前页',
+      flipHintMobile: '← 左右滑翻页 · 双指捏合或双击屏幕放大 →',
+      flipHintDesktop: '← 拖页角或按方向键翻页 · 双击/滚轮可放大 →',
+      singlePageHint: '双指捏合或双击画面直接放大查看参数细节',
       copiedEmail: '已复制邮箱：',
       copiedUrl: '已复制扫码链接',
       qrTitle: '微信扫码二维码工坊',
@@ -74,6 +72,7 @@
       openBook: 'Flip Catalog',
       backShelf: 'Shelf',
       zoomLabel: 'Zoom',
+      zoomResetLabel: 'Reset',
       prevPage: 'Prev',
       nextPage: 'Next',
       thumbsLabel: 'Pages',
@@ -81,12 +80,9 @@
       editionEn: 'View Chinese Ed.',
       specBtnZh: '中文译文与参数',
       specBtnEn: 'English Translation & Specs',
-      flipHintMobile: '← Swipe left / right or tap edges to flip →',
-      flipHintDesktop: '← Drag page corners, click edges, or use ← / → keys →',
-      singlePageHint: 'Single-page spec sheet · Tap image or Zoom for crisp details',
-      zoomPageLeft: 'Left Page',
-      zoomPageRight: 'Right Page',
-      zoomPageSingle: 'Current Page',
+      flipHintMobile: '← Swipe to flip · Pinch or double-tap to zoom →',
+      flipHintDesktop: '← Drag corners or ←/→ to flip · Double-click / scroll to zoom →',
+      singlePageHint: 'Pinch or double-tap anywhere to zoom in on specs',
       copiedEmail: 'Email copied: ',
       copiedUrl: 'QR link copied to clipboard',
       qrTitle: 'QR Code & Print Poster Studio',
@@ -119,11 +115,9 @@
     isPortraitFlip: true,
     thumbsOpen: false,
     hasFlippedOnce: false,
-    zoomScale: 1,
-    zoomTx: 0,
-    zoomTy: 0,
-    zoomPages: [],
-    zoomActiveIdx: 0,
+    stageZoom: 1,
+    stageTx: 0,
+    stageTy: 0,
     resizeTimer: null
   };
 
@@ -408,7 +402,8 @@
   function updateReaderHeader(book) {
     const edition = book.editions[state.activeEditionLang];
     document.getElementById('rdrBackLabel').textContent = t('backShelf');
-    document.getElementById('rdrZoomLabel').textContent = t('zoomLabel');
+    document.getElementById('rdrZoomLabel').textContent = state.stageZoom > 1.05 ? t('zoomResetLabel') : t('zoomLabel');
+    document.getElementById('hudZoomResetBtn').textContent = t('zoomResetLabel');
     document.getElementById('dockPrevLabel').textContent = t('prevPage');
     document.getElementById('dockNextLabel').textContent = t('nextPage');
     document.getElementById('dockThumbsLabel').textContent = t('thumbsLabel');
@@ -460,6 +455,7 @@
 
   function mountFlipbook(book, startPageIdx = 0) {
     destroyPageFlip();
+    resetStageZoom(false);
     const edition = book.editions[state.activeEditionLang];
     const stageWrap = document.getElementById('readerStageWrap');
     const mount = document.getElementById('flipbookMount');
@@ -474,7 +470,7 @@
     const availH = Math.max(280, viewportH - padY);
     const aspect = (edition.pageWidth || 1130) / (edition.pageHeight || 1600);
 
-    // Special clean studio display for 1-page flyers (like CAT 4 Face Shield)
+    // Special clean studio display for 1-page flyers
     if (edition.pageCount === 1) {
       state.isPortraitFlip = true;
       let w = availW;
@@ -488,7 +484,8 @@
       frame.style.width = `${Math.floor(w)}px`;
       frame.style.height = `${Math.floor(h)}px`;
       frame.innerHTML = `<img src="./${edition.pages[0].src}" alt="${escapeHtml(book.title[state.lang])}" />`;
-      frame.addEventListener('click', () => openZoomLightbox());
+      mount.style.width = `${Math.floor(w)}px`;
+      mount.style.height = `${Math.floor(h)}px`;
       mount.appendChild(frame);
 
       state.currentPage = 0;
@@ -565,6 +562,7 @@
       swipeDistance: 24,
       mobileScrollSupport: false,
       showPageCorners: true,
+      disableFlipByClick: true,
       clickEventForward: true
     });
 
@@ -638,9 +636,9 @@
   }
 
   function closeReader() {
+    resetStageZoom(false);
     destroyPageFlip();
     closeSpecDrawer();
-    closeZoomLightbox();
     document.getElementById('readerModal').classList.add('hidden');
     document.body.classList.remove('modal-open');
     state.activeBookId = null;
@@ -704,54 +702,375 @@
     document.getElementById('specDrawer').classList.add('hidden');
   }
 
-  /* ==================== HD Zoom Lightbox ==================== */
-  function openZoomLightbox() {
-    const book = getBookById(state.activeBookId);
-    if (!book) return;
-    const edition = book.editions[state.activeEditionLang];
-    const cur = state.currentPage;
+  /* ==================== Direct Stage Pinch-to-Zoom, Double-Tap & Pan ==================== */
+  const ZOOM_MIN = 1;
+  const ZOOM_MAX = 3.6;
 
-    const visiblePages = [];
-    if (!state.isPortraitFlip && edition.pageCount > 1 && cur > 0 && cur < edition.pageCount - 1) {
-      visiblePages.push({ idx: cur, label: `${t('zoomPageLeft')} (${cur + 1})`, src: edition.pages[cur].src });
-      visiblePages.push({ idx: cur + 1, label: `${t('zoomPageRight')} (${cur + 2})`, src: edition.pages[cur + 1].src });
+  function clampStagePan(tx, ty, scale) {
+    if (scale <= 1.02) return { tx: 0, ty: 0 };
+    const stageWrap = document.getElementById('readerStageWrap');
+    const mount = document.getElementById('flipbookMount');
+    const stageW = stageWrap.clientWidth || 390;
+    const stageH = stageWrap.clientHeight || 600;
+    const baseW = mount.offsetWidth || stageW;
+    const baseH = mount.offsetHeight || stageH;
+    const maxX = Math.max(0, (baseW * scale - stageW) / 2 + 28);
+    const maxY = Math.max(0, (baseH * scale - stageH) / 2 + 28);
+    return {
+      tx: Math.max(-maxX, Math.min(maxX, tx)),
+      ty: Math.max(-maxY, Math.min(maxY, ty))
+    };
+  }
+
+  function applyStageZoom(smooth = false) {
+    const layer = document.getElementById('flipbookZoomLayer');
+    const stageWrap = document.getElementById('readerStageWrap');
+    const pill = document.getElementById('stageZoomPill');
+    const valEl = document.getElementById('hudZoomVal');
+    const rdrZoomLbl = document.getElementById('rdrZoomLabel');
+    const hintEl = document.getElementById('flipHint');
+
+    if (smooth) {
+      layer.classList.add('zoom-smooth');
     } else {
-      visiblePages.push({ idx: cur, label: `${t('zoomPageSingle')} (${cur + 1}/${edition.pageCount})`, src: edition.pages[cur].src });
+      layer.classList.remove('zoom-smooth');
     }
 
-    state.zoomPages = visiblePages;
-    state.zoomActiveIdx = 0;
-    state.zoomScale = 1.35;
-    state.zoomTx = 0;
-    state.zoomTy = 0;
+    const clamped = clampStagePan(state.stageTx, state.stageTy, state.stageZoom);
+    state.stageTx = clamped.tx;
+    state.stageTy = clamped.ty;
 
-    renderZoomState();
-    document.getElementById('zoomModal').classList.remove('hidden');
+    if (state.stageZoom <= 1.01) {
+      state.stageZoom = 1;
+      state.stageTx = 0;
+      state.stageTy = 0;
+      layer.style.transform = '';
+    } else {
+      layer.style.transform = `translate3d(${state.stageTx.toFixed(1)}px, ${state.stageTy.toFixed(1)}px, 0) scale(${state.stageZoom.toFixed(3)})`;
+    }
+
+    const zoomed = state.stageZoom > 1.04;
+    stageWrap.classList.toggle('is-zoomed', zoomed);
+    pill.classList.toggle('hidden', !zoomed);
+    if (zoomed) {
+      hintEl.classList.add('hidden');
+      valEl.textContent = `${Math.round(state.stageZoom * 100)}%`;
+    }
+    if (rdrZoomLbl) {
+      rdrZoomLbl.textContent = zoomed ? t('zoomResetLabel') : t('zoomLabel');
+    }
   }
 
-  function renderZoomState() {
-    const tabsEl = document.getElementById('zoomPageTabs');
-    tabsEl.innerHTML = state.zoomPages
-      .map(
-        (p, i) =>
-          `<button type="button" class="zoom-page-tab ${i === state.zoomActiveIdx ? 'active' : ''}" data-zidx="${i}">${escapeHtml(p.label)}</button>`
-      )
-      .join('');
+  function setStageZoomAt(targetScale, clientX, clientY, smooth = false) {
+    const stageWrap = document.getElementById('readerStageWrap');
+    const rect = stageWrap.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const fx = typeof clientX === 'number' ? clientX - cx : 0;
+    const fy = typeof clientY === 'number' ? clientY - cy : 0;
 
-    const activePage = state.zoomPages[state.zoomActiveIdx];
-    const img = document.getElementById('zoomImage');
-    img.src = `./${activePage.src}`;
-    applyZoomTransform();
+    const oldScale = state.stageZoom;
+    const newScale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, targetScale));
+
+    if (newScale <= 1.02) {
+      state.stageZoom = 1;
+      state.stageTx = 0;
+      state.stageTy = 0;
+    } else {
+      const contentX = (fx - state.stageTx) / oldScale;
+      const contentY = (fy - state.stageTy) / oldScale;
+      state.stageZoom = newScale;
+      state.stageTx = fx - contentX * newScale;
+      state.stageTy = fy - contentY * newScale;
+    }
+    applyStageZoom(smooth);
   }
 
-  function applyZoomTransform() {
-    const img = document.getElementById('zoomImage');
-    img.style.transform = `translate3d(${state.zoomTx}px, ${state.zoomTy}px, 0) scale(${state.zoomScale})`;
-    document.getElementById('zoomLevelText').textContent = `${Math.round(state.zoomScale * 100)}%`;
+  function resetStageZoom(smooth = true) {
+    state.stageZoom = 1;
+    state.stageTx = 0;
+    state.stageTy = 0;
+    applyStageZoom(smooth);
   }
 
-  function closeZoomLightbox() {
-    document.getElementById('zoomModal').classList.add('hidden');
+  function toggleQuickZoom(clientX, clientY) {
+    if (state.stageZoom > 1.06) {
+      resetStageZoom(true);
+    } else {
+      setStageZoomAt(2.25, clientX, clientY, true);
+    }
+  }
+
+  function cancelPageFlipGesture() {
+    if (state.pageFlip) {
+      try {
+        state.pageFlip.userStop({ x: 0, y: 0 }, true);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  function bindStageTouchAndMouseZoom() {
+    const stageWrap = document.getElementById('readerStageWrap');
+    let mode = 'idle'; // 'idle' | 'pinch' | 'pan' | 'pinch-cooldown'
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let pinchContentX = 0;
+    let pinchContentY = 0;
+
+    let panStartX = 0;
+    let panStartY = 0;
+    let panBaseTx = 0;
+    let panBaseTy = 0;
+    let panMoved = false;
+    let panStartTime = 0;
+
+    let tapStartX = 0;
+    let tapStartY = 0;
+    let tapStartTime = 0;
+    let tapMoved = false;
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+
+    let mousePanning = false;
+    let mouseStartX = 0;
+    let mouseStartY = 0;
+    let mouseBaseTx = 0;
+    let mouseBaseTy = 0;
+
+    const isStageControl = (target) =>
+      Boolean(target && target.closest && target.closest('.stage-nav-arrow, .stage-zoom-pill'));
+
+    const getStageCenter = () => {
+      const r = stageWrap.getBoundingClientRect();
+      return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    };
+
+    const getPinchMetrics = (t1, t2) => {
+      const dx = t2.clientX - t1.clientX;
+      const dy = t2.clientY - t1.clientY;
+      return {
+        dist: Math.hypot(dx, dy),
+        midX: (t1.clientX + t2.clientX) / 2,
+        midY: (t1.clientY + t2.clientY) / 2
+      };
+    };
+
+    // CAPTURE PHASE interception guarantees zero conflict with StPageFlip!
+    stageWrap.addEventListener(
+      'touchstart',
+      (e) => {
+        if (!state.activeBookId || isStageControl(e.target)) return;
+
+        if (e.touches.length >= 2) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          cancelPageFlipGesture();
+          mode = 'pinch';
+          lastTapTime = 0;
+          const m = getPinchMetrics(e.touches[0], e.touches[1]);
+          const { cx, cy } = getStageCenter();
+          pinchStartDist = Math.max(10, m.dist);
+          pinchStartScale = state.stageZoom;
+          pinchContentX = (m.midX - cx - state.stageTx) / state.stageZoom;
+          pinchContentY = (m.midY - cy - state.stageTy) / state.stageZoom;
+          return;
+        }
+
+        if (e.touches.length === 1) {
+          const touch = e.touches[0];
+          if (state.stageZoom > 1.04) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            mode = 'pan';
+            panStartX = touch.clientX;
+            panStartY = touch.clientY;
+            panBaseTx = state.stageTx;
+            panBaseTy = state.stageTy;
+            panMoved = false;
+            panStartTime = Date.now();
+          } else {
+            // 1x mode: allow normal swipe-to-flip into StPageFlip while tracking double-tap
+            mode = 'idle';
+            tapStartX = touch.clientX;
+            tapStartY = touch.clientY;
+            tapStartTime = Date.now();
+            tapMoved = false;
+          }
+        }
+      },
+      { capture: true, passive: false }
+    );
+
+    stageWrap.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!state.activeBookId) return;
+
+        if (mode === 'pinch' && e.touches.length >= 2) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const m = getPinchMetrics(e.touches[0], e.touches[1]);
+          const { cx, cy } = getStageCenter();
+          const nextScale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, pinchStartScale * (m.dist / pinchStartDist)));
+          state.stageZoom = nextScale;
+          state.stageTx = m.midX - cx - pinchContentX * nextScale;
+          state.stageTy = m.midY - cy - pinchContentY * nextScale;
+          applyStageZoom(false);
+          return;
+        }
+
+        if (mode === 'pan' && e.touches.length === 1) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const touch = e.touches[0];
+          const dx = touch.clientX - panStartX;
+          const dy = touch.clientY - panStartY;
+          if (Math.hypot(dx, dy) > 8) panMoved = true;
+          state.stageTx = panBaseTx + dx;
+          state.stageTy = panBaseTy + dy;
+          applyStageZoom(false);
+          return;
+        }
+
+        if (mode === 'pinch-cooldown') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+
+        if (e.touches.length === 1 && !tapMoved) {
+          const touch = e.touches[0];
+          if (Math.hypot(touch.clientX - tapStartX, touch.clientY - tapStartY) > 14) {
+            tapMoved = true;
+          }
+        }
+      },
+      { capture: true, passive: false }
+    );
+
+    const onTouchFinish = (e) => {
+      if (!state.activeBookId) return;
+
+      if (mode === 'pinch') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.touches.length === 0) {
+          mode = 'idle';
+          if (state.stageZoom < 1.08) resetStageZoom(true);
+        } else if (e.touches.length === 1) {
+          if (state.stageZoom > 1.08) {
+            mode = 'pan';
+            panStartX = e.touches[0].clientX;
+            panStartY = e.touches[0].clientY;
+            panBaseTx = state.stageTx;
+            panBaseTy = state.stageTy;
+            panMoved = true;
+          } else {
+            mode = 'pinch-cooldown';
+            resetStageZoom(true);
+          }
+        }
+        return;
+      }
+
+      if (mode === 'pinch-cooldown') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.touches.length === 0) mode = 'idle';
+        return;
+      }
+
+      if (mode === 'pan') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const now = Date.now();
+        if (!panMoved && now - panStartTime < 260 && e.changedTouches.length > 0) {
+          const ct = e.changedTouches[0];
+          if (now - lastTapTime < 300 && Math.hypot(ct.clientX - lastTapX, ct.clientY - lastTapY) < 34) {
+            lastTapTime = 0;
+            resetStageZoom(true);
+          } else {
+            lastTapTime = now;
+            lastTapX = ct.clientX;
+            lastTapY = ct.clientY;
+          }
+        }
+        if (e.touches.length === 0) mode = 'idle';
+        return;
+      }
+
+      // 1x double-tap to zoom in
+      if (!tapMoved && e.changedTouches.length > 0 && Date.now() - tapStartTime < 260) {
+        const ct = e.changedTouches[0];
+        const now = Date.now();
+        if (now - lastTapTime < 300 && Math.hypot(ct.clientX - lastTapX, ct.clientY - lastTapY) < 34) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          cancelPageFlipGesture();
+          lastTapTime = 0;
+          setStageZoomAt(2.25, ct.clientX, ct.clientY, true);
+        } else {
+          lastTapTime = now;
+          lastTapX = ct.clientX;
+          lastTapY = ct.clientY;
+        }
+      }
+    };
+
+    stageWrap.addEventListener('touchend', onTouchFinish, { capture: true, passive: false });
+    stageWrap.addEventListener('touchcancel', onTouchFinish, { capture: true, passive: false });
+
+    // Desktop mouse wheel & laptop trackpad pinch zoom
+    stageWrap.addEventListener(
+      'wheel',
+      (e) => {
+        if (!state.activeBookId || isStageControl(e.target)) return;
+        e.preventDefault();
+        const step = e.ctrlKey ? -e.deltaY * 0.012 : e.deltaY < 0 ? 0.24 : -0.24;
+        setStageZoomAt(state.stageZoom + step, e.clientX, e.clientY, false);
+      },
+      { passive: false }
+    );
+
+    // Desktop double-click anywhere on brochure to toggle zoom
+    stageWrap.addEventListener('dblclick', (e) => {
+      if (!state.activeBookId || isStageControl(e.target)) return;
+      e.preventDefault();
+      toggleQuickZoom(e.clientX, e.clientY);
+    });
+
+    // Desktop mouse drag panning ONLY when zoomed > 1x (never interferes with StPageFlip at 1x)
+    stageWrap.addEventListener(
+      'mousedown',
+      (e) => {
+        if (!state.activeBookId || state.stageZoom <= 1.04 || e.button !== 0 || isStageControl(e.target)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        mousePanning = true;
+        mouseStartX = e.clientX;
+        mouseStartY = e.clientY;
+        mouseBaseTx = state.stageTx;
+        mouseBaseTy = state.stageTy;
+        stageWrap.classList.add('is-panning');
+      },
+      { capture: true }
+    );
+
+    window.addEventListener('mousemove', (e) => {
+      if (!mousePanning) return;
+      state.stageTx = mouseBaseTx + (e.clientX - mouseStartX);
+      state.stageTy = mouseBaseTy + (e.clientY - mouseStartY);
+      applyStageZoom(false);
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!mousePanning) return;
+      mousePanning = false;
+      stageWrap.classList.remove('is-panning');
+    });
   }
 
   /* ==================== Offline-Capable QR Code Studio ==================== */
@@ -1054,13 +1373,30 @@
     document.getElementById('closeSpecDrawerBtn').addEventListener('click', closeSpecDrawer);
     document.getElementById('specDrawerBackdrop').addEventListener('click', closeSpecDrawer);
 
-    document.getElementById('openZoomBtn').addEventListener('click', openZoomLightbox);
+    document.getElementById('openZoomBtn').addEventListener('click', () => {
+      toggleQuickZoom();
+    });
+    document.getElementById('hudZoomInBtn').addEventListener('click', () => {
+      setStageZoomAt(state.stageZoom + 0.45, undefined, undefined, true);
+    });
+    document.getElementById('hudZoomOutBtn').addEventListener('click', () => {
+      setStageZoomAt(state.stageZoom - 0.45, undefined, undefined, true);
+    });
+    document.getElementById('hudZoomResetBtn').addEventListener('click', () => {
+      resetStageZoom(true);
+    });
     document.getElementById('readerQrBtn').addEventListener('click', () => {
       openQrModal(state.activeBookId || 'all');
     });
 
-    const goPrev = () => state.pageFlip && state.pageFlip.flipPrev();
-    const goNext = () => state.pageFlip && state.pageFlip.flipNext();
+    const goPrev = () => {
+      if (state.stageZoom > 1.04) resetStageZoom(false);
+      if (state.pageFlip) state.pageFlip.flipPrev();
+    };
+    const goNext = () => {
+      if (state.stageZoom > 1.04) resetStageZoom(false);
+      if (state.pageFlip) state.pageFlip.flipNext();
+    };
     document.getElementById('dockPrevBtn').addEventListener('click', goPrev);
     document.getElementById('stagePrevBtn').addEventListener('click', goPrev);
     document.getElementById('dockNextBtn').addEventListener('click', goNext);
@@ -1068,6 +1404,7 @@
 
     document.getElementById('pageSlider').addEventListener('input', (e) => {
       const targetIdx = Number(e.target.value) - 1;
+      if (state.stageZoom > 1.04) resetStageZoom(false);
       if (state.pageFlip) {
         state.pageFlip.turnToPage(targetIdx);
       }
@@ -1077,7 +1414,6 @@
       state.thumbsOpen = !state.thumbsOpen;
       document.getElementById('thumbDrawer').classList.toggle('hidden', !state.thumbsOpen);
       document.getElementById('toggleThumbsBtn').classList.toggle('active', state.thumbsOpen);
-      // Refit flipbook height cleanly when thumbnail drawer opens/closes
       const book = getBookById(state.activeBookId);
       if (book) {
         requestAnimationFrame(() => mountFlipbook(book, state.currentPage));
@@ -1087,73 +1423,11 @@
     document.getElementById('thumbStrip').addEventListener('click', (e) => {
       const btn = e.target.closest('.thumb-item');
       if (!btn || !state.pageFlip) return;
+      if (state.stageZoom > 1.04) resetStageZoom(false);
       state.pageFlip.turnToPage(Number(btn.dataset.pageIdx));
     });
 
-    // Zoom Lightbox controls & pan/wheel
-    document.getElementById('zoomPageTabs').addEventListener('click', (e) => {
-      const btn = e.target.closest('.zoom-page-tab');
-      if (!btn) return;
-      state.zoomActiveIdx = Number(btn.dataset.zidx);
-      state.zoomTx = 0;
-      state.zoomTy = 0;
-      renderZoomState();
-    });
-
-    document.getElementById('zoomInBtn').addEventListener('click', () => {
-      state.zoomScale = Math.min(3.5, +(state.zoomScale + 0.35).toFixed(2));
-      applyZoomTransform();
-    });
-    document.getElementById('zoomOutBtn').addEventListener('click', () => {
-      state.zoomScale = Math.max(0.8, +(state.zoomScale - 0.35).toFixed(2));
-      if (state.zoomScale <= 1) {
-        state.zoomTx = 0;
-        state.zoomTy = 0;
-      }
-      applyZoomTransform();
-    });
-    document.getElementById('zoomResetBtn').addEventListener('click', () => {
-      state.zoomScale = 1;
-      state.zoomTx = 0;
-      state.zoomTy = 0;
-      applyZoomTransform();
-    });
-    document.getElementById('closeZoomBtn').addEventListener('click', closeZoomLightbox);
-
-    const zoomVp = document.getElementById('zoomViewport');
-    let dragActive = false;
-    let dragStartX = 0;
-    let dragStartY = 0;
-    let baseTx = 0;
-    let baseTy = 0;
-
-    zoomVp.addEventListener('pointerdown', (e) => {
-      dragActive = true;
-      dragStartX = e.clientX;
-      dragStartY = e.clientY;
-      baseTx = state.zoomTx;
-      baseTy = state.zoomTy;
-      zoomVp.setPointerCapture(e.pointerId);
-    });
-    zoomVp.addEventListener('pointermove', (e) => {
-      if (!dragActive) return;
-      state.zoomTx = baseTx + (e.clientX - dragStartX);
-      state.zoomTy = baseTy + (e.clientY - dragStartY);
-      applyZoomTransform();
-    });
-    zoomVp.addEventListener('pointerup', () => {
-      dragActive = false;
-    });
-    zoomVp.addEventListener(
-      'wheel',
-      (e) => {
-        e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.2 : -0.2;
-        state.zoomScale = Math.max(0.8, Math.min(3.5, +(state.zoomScale + delta).toFixed(2)));
-        applyZoomTransform();
-      },
-      { passive: false }
-    );
+    bindStageTouchAndMouseZoom();
 
     // QR Studio controls
     document.getElementById('openQrStudioBtn').addEventListener('click', () => openQrModal('all'));
@@ -1171,10 +1445,6 @@
 
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
-      if (!document.getElementById('zoomModal').classList.contains('hidden')) {
-        if (e.key === 'Escape') closeZoomLightbox();
-        return;
-      }
       if (!document.getElementById('qrModal').classList.contains('hidden')) {
         if (e.key === 'Escape') closeQrModal();
         return;
@@ -1183,6 +1453,8 @@
       if (e.key === 'Escape') {
         if (!document.getElementById('specDrawer').classList.contains('hidden')) {
           closeSpecDrawer();
+        } else if (state.stageZoom > 1.04) {
+          resetStageZoom(true);
         } else {
           closeReader();
         }

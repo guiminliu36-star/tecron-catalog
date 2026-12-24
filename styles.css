@@ -847,6 +847,27 @@ body.modal-open {
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
+  touch-action: none;
+}
+
+.reader-stage-wrap.is-zoomed {
+  cursor: grab;
+}
+
+.reader-stage-wrap.is-zoomed.is-panning {
+  cursor: grabbing;
+}
+
+.flipbook-zoom-layer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.flipbook-zoom-layer.zoom-smooth {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .flipbook-mount {
@@ -856,6 +877,63 @@ body.modal-open {
   max-width: 100%;
   max-height: 100%;
   overflow: hidden;
+}
+
+.stage-zoom-pill {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(15, 19, 27, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42);
+}
+
+.zoom-hud-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.zoom-hud-val {
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-hud-reset {
+  border: 0;
+  background: var(--brand);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.zoom-hud-reset:hover {
+  background: var(--brand-hover);
 }
 
 .flipbook-book {
@@ -1138,8 +1216,7 @@ body.modal-open {
 }
 
 .spec-close-btn,
-.qr-close-btn,
-.zoom-close-btn {
+.qr-close-btn {
   width: 34px;
   height: 34px;
   border: 1px solid var(--border);
@@ -1230,109 +1307,6 @@ body.modal-open {
 
 .spec-table tr:nth-child(even) td {
   background: #FAFAF7;
-}
-
-/* ================= HD Zoom Lightbox ================= */
-.zoom-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 150;
-  background: rgba(11, 14, 20, 0.96);
-  display: flex;
-  flex-direction: column;
-}
-
-.zoom-topbar {
-  height: 54px;
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  background: rgba(20, 25, 34, 0.95);
-  border-bottom: 1px solid var(--studio-border);
-}
-
-.zoom-page-tabs {
-  display: flex;
-  gap: 6px;
-}
-
-.zoom-page-tab {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.85);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 5px 11px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.zoom-page-tab.active {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-}
-
-.zoom-controls {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.zoom-ctrl-btn {
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  min-width: 34px;
-  height: 34px;
-  padding: 0 8px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.zoom-level-text {
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 700;
-  min-width: 46px;
-  text-align: center;
-}
-
-.zoom-close-btn {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #fff;
-}
-
-.zoom-viewport {
-  flex: 1;
-  overflow: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-  cursor: grab;
-  -webkit-overflow-scrolling: touch;
-}
-
-.zoom-viewport:active {
-  cursor: grabbing;
-}
-
-.zoom-image {
-  max-height: calc(100vh - 96px);
-  max-width: calc(100vw - 36px);
-  background: #fff;
-  border-radius: 4px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
-  transform-origin: center center;
-  transition: transform 0.16s ease-out;
 }
 
 /* ================= QR Code Studio Modal ================= */

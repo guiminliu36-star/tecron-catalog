@@ -10,7 +10,7 @@
   <meta property="og:title" content="TECRON 德安泰 · 电子画册中心 | Digital Catalog" />
   <meta property="og:description" content="特种防护装备全系中英双语电子画册，支持微信扫码直接仿真翻阅。" />
   <meta property="og:type" content="website" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=2" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -146,13 +146,23 @@
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
       </button>
 
-      <div id="flipbookMount" class="flipbook-mount"></div>
+      <div id="flipbookZoomLayer" class="flipbook-zoom-layer">
+        <div id="flipbookMount" class="flipbook-mount"></div>
+      </div>
 
       <button type="button" class="stage-nav-arrow stage-nav-next" id="stageNextBtn" aria-label="Next page">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
       </button>
 
-      <!-- Subtle first-open swipe hint -->
+      <!-- Floating zoom HUD shown only while zoomed > 1x -->
+      <div id="stageZoomPill" class="stage-zoom-pill hidden" role="group" aria-label="Zoom controls">
+        <button type="button" class="zoom-hud-btn" id="hudZoomOutBtn" aria-label="Zoom out">−</button>
+        <span class="zoom-hud-val" id="hudZoomVal">220%</span>
+        <button type="button" class="zoom-hud-btn" id="hudZoomInBtn" aria-label="Zoom in">+</button>
+        <button type="button" class="zoom-hud-reset" id="hudZoomResetBtn">还原</button>
+      </div>
+
+      <!-- Subtle first-open swipe & pinch hint -->
       <div id="flipHint" class="flip-hint hidden"></div>
     </div>
 
@@ -198,23 +208,6 @@
         <div class="spec-drawer-body" id="specDrawerBody"></div>
       </div>
     </aside>
-  </div>
-
-  <!-- HD Zoom Lightbox Modal -->
-  <div id="zoomModal" class="zoom-modal hidden" role="dialog" aria-modal="true" aria-label="Zoom view">
-    <div class="zoom-topbar">
-      <div class="zoom-page-tabs" id="zoomPageTabs"></div>
-      <div class="zoom-controls">
-        <button type="button" class="zoom-ctrl-btn" id="zoomOutBtn" aria-label="Zoom out">−</button>
-        <span class="zoom-level-text" id="zoomLevelText">100%</span>
-        <button type="button" class="zoom-ctrl-btn" id="zoomInBtn" aria-label="Zoom in">+</button>
-        <button type="button" class="zoom-ctrl-btn" id="zoomResetBtn">1:1</button>
-        <button type="button" class="zoom-close-btn" id="closeZoomBtn" aria-label="Close zoom">×</button>
-      </div>
-    </div>
-    <div class="zoom-viewport" id="zoomViewport">
-      <img id="zoomImage" class="zoom-image" alt="Brochure HD page" draggable="false" />
-    </div>
   </div>
 
   <!-- Offline-Capable QR Code Studio Modal -->
@@ -282,6 +275,6 @@
   <script src="./catalog-data.js"></script>
   <script src="./page-flip.browser.js"></script>
   <script src="./qrcode.js"></script>
-  <script src="./app.js"></script>
+  <script src="./app.js?v=2"></script>
 </body>
 </html>
