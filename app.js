@@ -104,7 +104,7 @@
     }
   };
 
-  const ASSET_VER = '4';
+  const ASSET_VER = '5';
   function assetUrl(relPath) {
     if (window.location.protocol === 'file:') return `./${relPath}`;
     return `./${relPath}?v=${ASSET_VER}`;
